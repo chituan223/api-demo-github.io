@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8" />
+    <title>Bot Dự Đoán - Phiên bản Tối Giản</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;600;800;900&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/sweetalert2@11/dist/sweetalert2.min.css">
+
+    <style>
+        :root {
+            --bg-color: rgba(10, 10, 15, 0.98); 
+            --border-color: rgba(0, 255, 255, 0.8);
+            --tai-color: #00ff88;
+            --xiu-color: #ff3366;
+            --confident-color: #00ccff;
+        }
+        html, body { margin: 0; padding: 0; font-family: 'Poppins', sans-serif; overflow: hidden; height: 100%; background: #000; color: #fff; }
+        iframe { position: absolute; top: 0; left: 0; width: 100%; height: 100%; border: none; z-index: 1; }
+        
+        /* --- KHUNG DỰ ĐOÁN TỐI GIẢN --- */
+        #robotContainer { 
+            position: fixed; top: 10px; left: 10px; z-index: 9999; cursor: grab;
+            width: 200px; /* Chiều rộng gọn hơn */
+            height: auto;
+            display: flex;
+            align-items: center;
+            transition: all 0.4s cubic-bezier(0.25, 0.8, 0.25, 1);
+        }
+        #robotIcon { 
+            width: 50px; 
+            height: 50px; 
+            margin-right: 5px; 
+            pointer-events: none; border: none; box-shadow: none; z-index: 10; 
+        }
+        #robotText {
+            flex-grow: 1;
+            background: var(--bg-color); color: #ffffff;
+            padding: 8px 10px;
+            border-radius: 12px;
+            font-size: 13px; line-height: 1.3;
+            position: relative; border: 2px solid var(--border-color);
+            backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+            box-shadow: 0 0 15px rgba(0, 255, 255, 0.3);
+            white-space: normal;
+        }
+
+        /* --- PHIÊN & KẾT QUẢ RÕ RÀNG --- */
+        #phienInfo { 
+            font-size: 14px; 
+            font-weight: 600; 
+            color: var(--confident-color); 
+            margin-bottom: 5px;
+            text-shadow: 0 0 5px rgba(0, 204, 255, 0.5);
+        }
+        #predictedResult { 
+            font-size: 2.5em; /* Kích thước tối đa */
+            font-weight: 900; 
+            line-height: 1;
+            text-align: center; /* Canh giữa cho nổi bật */
+            width: 100%;
+        }
+        .tai { color: var(--tai-color); text-shadow: 0 0 10px var(--tai-color); }
+        .xiu { color: var(--xiu-color); text-shadow: 0 0 10px var(--xiu-color); }
+        .neutral { color: #aaa; font-size: 1.2em !important; font-weight: 600 !important; }
+
+        .back-button { position: fixed; top: 15px; left: 220px; z-index: 9998; background: var(--bg-color); border: 1px solid var(--border-color); width: 40px; height: 40px; border-radius: 50%; display: flex; align-items: center; justify-content: center; color: #fff; font-size: 16px; text-decoration: none; backdrop-filter: blur(10px); transition: all 0.3s ease; }
+        .back-button:hover { background: rgba(255, 255, 255, 0.1); transform: scale(1.1); }
+    </style>
+</head>
+<body>
+    <a href="menugame.html" class="back-button" title="Quay lại chọn game">
+        <i class="fas fa-arrow-left"></i>
+    </a>
+
+    <iframe id="gameFrame" src="https://play.betvip.fit/?utm_source=betvip.ceo&utm_campaign=betvip.ceo&utm_medium=betvip.ceo&utm_term=betvip.ceo"></iframe>
+
+    <div id="robotContainer" style="display: none;">
+        <img id="robotIcon" src="https://i.postimg.cc/1zLnNsCZ/IMG-3575.gif" alt="Robot Icon" />
+        <div id="robotText">
+            <div id="phienInfo">Đang kết nối...</div>
+            <div id="predictionDisplay">
+                <span id="predictedResult" class="neutral">LOADING</span>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+
+<script>
+    // =================== CẤU HÌNH & HẰNG SỐ CHUNG ===================
+    const T = "TÀI";
+    const X = "XỈU";
+    const toVietnamese = (r) => (r === "TAI" ? T : X);
+    const mapResult = (r) => (r === T ? 1 : -1);
+    const TOTAL_MODELS = 35; 
+
+    // =================== HỆ THỐNG 35 THUẬT TOÁN VOTES ===================
+    // Giữ nguyên 35 thuật toán để đảm bảo độ chính xác
+    const HEURISTIC_MODELS = [
+        (h) => { const balance = h.slice(-15).reduce((sum, r) => sum + mapResult(r), 0); return (balance > 1) ? 1 : (balance < -1) ? -1 : 0; }, 
+        (h) => h.slice(-5).reduce((sum, r) => sum + mapResult(r), 0) > 0 ? 1 : -1, 
+        (h) => { let count = 0; const last = h.at(-1); for (let i = h.length - 1; i >= 0 && h[i] === last; i--) count++; return (count >= 3) ? mapResult(last) : 0; }, 
+        (h) => { let count = 0; const last = h.at(-1); for (let i = h.length - 1; i >= 0 && h[i] === last; i--) count++; return (count >= 5) ? -mapResult(last) : 0; }, 
+        (h) => (h.at(-1) === h.at(-2)) ? mapResult(h.at(-1)) : 0, 
+        (h) => (h.at(-1) === h.at(-3)) ? mapResult(h.at(-1)) : 0, 
+        (h) => { const countT = h.slice(-30).filter(r => r === T).length; return (countT / 30 > 0.55) ? 1 : (countT / 30 < 0.45) ? -1 : 0; }, 
+        (h) => { let flips = 0; const h20 = h.slice(-20); for (let i = 1; i < h20.length; i++) if (h20[i] !== h20[i - 1]) flips++; return (flips > 12) ? 0 : (flips < 8) ? mapResult(h.at(-1)) : 0; }, 
+        (h) => (h.at(-1) !== h.at(-2) && h.at(-2) === h.at(-3) && h.at(-3) !== h.at(-4)) ? mapResult(h.at(-1)) : 0, 
+        (h) => (h.at(-1) === h.at(-2) && h.at(-3) === h.at(-4) && h.at(-1) !== h.at(-3)) ? -mapResult(h.at(-1)) : 0, 
+        (h) => { const F4 = h.slice(-4).reduce((sum, r, i) => sum + mapResult(r) * Math.cos(2 * Math.PI * i / 4), 0) / 4; return (F4 > 0.4) ? 1 : (F4 < -0.4) ? -1 : 0; }, 
+        (h) => { const F6 = h.slice(-6).reduce((sum, r, i) => sum + mapResult(r) * Math.cos(2 * Math.PI * i / 6), 0) / 6; return (F6 > 0.4) ? 1 : (F6 < -0.4) ? -1 : 0; }, 
+        (h) => (h.at(-1) === h.at(-11)) ? -mapResult(h.at(-1)) : 0, 
+        (h) => (h.at(-1) !== h.at(-2) && h.at(-2) !== h.at(-3)) ? mapResult(h.at(-1)) : 0, 
+        (h) => h.slice(-10).reduce((sum, r) => sum + mapResult(r), 0) > 0 ? 1 : -1, 
+        (h) => (h.at(-1) === h.at(-5)) ? mapResult(h.at(-1)) : 0, 
+        (h) => (h.at(-1) !== h.at(-4)) ? mapResult(h.at(-1)) : 0, 
+        (h) => (h.at(-1) !== h.at(-2) && h.at(-3) !== h.at(-4) && h.at(-1) === h.at(-4)) ? mapResult(h.at(-1)) : 0, 
+        (h) => (h.at(-2) === h.at(-4) && h.at(-1) !== h.at(-2)) ? mapResult(h.at(-1)) : 0, 
+        (h) => (h.at(-1) === h.at(-6)) ? -mapResult(h.at(-1)) : 0, 
+        (h) => { const c = h.slice(-6).filter(r => r === T).length; return (c >= 4) ? 1 : (c <= 2) ? -1 : 0; }, 
+        (h) => { const c = h.slice(-12).filter(r => r === T).length; return (c > 7) ? 1 : (c < 5) ? -1 : 0; }, 
+        (h) => { const c = h.slice(-2).filter(r => r === T).length; return (c === 2) ? 1 : (c === 0) ? -1 : 0; }, 
+        (h) => { const F8 = h.slice(-8).reduce((sum, r, i) => sum + mapResult(r) * Math.sin(2 * Math.PI * i / 8), 0) / 8; return (F8 > 0.3) ? 1 : (F8 < -0.3) ? -1 : 0; }, 
+        (h) => { const F10 = h.slice(-10).reduce((sum, r, i) => sum + mapResult(r) * Math.sin(2 * Math.PI * i / 10), 0) / 10; return (F10 > 0.3) ? 1 : (F10 < -0.3) ? -1 : 0; }, 
+        (h) => { const diff = h.slice(-10).reduce((sum, r, i) => sum + mapResult(r) * i, 0); return (diff > 5) ? 1 : (diff < -5) ? -1 : 0; }, 
+        (h) => { let c = 0; const last = h.at(-1); for (let i = h.length - 1; i >= 0 && h[i] === last; i--) c++; return (c === 2) ? -mapResult(last) : 0; }, 
+        (h) => { let c = 0; const last = h.at(-1); for (let i = h.length - 1; i >= 0 && h[i] === last; i--) c++; return (c === 4) ? -mapResult(last) : 0; }, 
+        (h) => (h.at(-1) !== h.at(-2) && h.at(-2) === h.at(-3)) ? -mapResult(h.at(-1)) : 0, 
+        (h) => (h.at(-1) !== h.at(-2) && h.at(-3) !== h.at(-4) && h.at(-2) === h.at(-4)) ? mapResult(h.at(-1)) : 0, 
+        (h) => { const d = h.slice(-8).filter(r => r === h.at(-1)).length; return (d >= 6) ? mapResult(h.at(-1)) : 0; }, 
+        (h) => (h.at(-1) === h.at(-2) && h.at(-3) === h.at(-4) && h.at(-5) === h.at(-6)) ? mapResult(h.at(-1)) : 0, 
+        (h) => (h.at(-1) !== h.at(-2) && h.at(-3) !== h.at(-4) && h.at(-5) !== h.at(-6)) ? -mapResult(h.at(-1)) : 0, 
+        (h) => { let count = 0; const last = h.at(-1); for (let i = h.length - 1; i >= 0 && h[i] === last; i--) count++; return (count === 1) ? -mapResult(last) : 0; }, 
+        (h) => h.slice(-7).reduce((sum, r) => sum + mapResult(r), 0) > 0 ? 1 : -1 
+    ];
+
+    function predictEnsemble(history) {
+        if (history.length < 15) return { predictionVN: "LOADING" };
+
+        let taiVotes = 0;
+        
+        HEURISTIC_MODELS.forEach(model => {
+            const vote = model(history);
+            if (vote === 1) taiVotes++;
+        });
+
+        const xiuVotes = TOTAL_MODELS - taiVotes;
+        
+        // Quyết định cuối cùng (Ưu tiên Tài nếu bằng nhau)
+        const finalPrediction = (taiVotes >= xiuVotes) ? T : X;
+        
+        return { 
+            predictionVN: finalPrediction
+        };
+    }
+
+
+    // =================== LOGIC BOT CHÍNH (TỐC ĐỘ 2 GIÂY) ===================
+    function initBot() {
+        const robot = document.getElementById("robotContainer");
+        const phienInfo = document.getElementById("phienInfo");
+        const predictedResult = document.getElementById("predictedResult");
+
+        // Logic KÉO THẢ (Giữ nguyên)
+        let isDragging = false, offsetX = 0, offsetY = 0;
+        const startDrag = (e) => { 
+            const clientX = e.clientX || e.touches[0].clientX;
+            const clientY = e.clientY || e.touches[0].clientY;
+            isDragging = true; offsetX = clientX - robot.offsetLeft; offsetY = clientY - robot.offsetTop; robot.style.transition = 'none'; 
+            robot.style.cursor = 'grabbing';
+        };
+        const drag = (e) => { 
+            if (isDragging) { 
+                e.preventDefault();
+                const clientX = e.clientX || e.touches[0].clientX;
+                const clientY = e.clientY || e.touches[0].clientY;
+                const newLeft = clientX - offsetX, newTop = clientY - offsetY;
+                
+                const minX = 10, minY = 10;
+                const maxX = window.innerWidth - robot.offsetWidth - 10;
+                const maxY = window.innerHeight - robot.offsetHeight - 10;
+
+                robot.style.left = `${Math.min(Math.max(newLeft, minX), maxX)}px`; 
+                robot.style.top = `${Math.min(Math.max(newTop, minY), maxY)}px`; 
+            } 
+        };
+        const stopDrag = () => { isDragging = false; robot.style.transition = 'top 0.4s cubic-bezier(0.25, 0.8, 0.25, 1), left 0.4s cubic-bezier(0.25, 0.8, 0.25, 1)'; robot.style.cursor = 'grab';};
+        
+        robot.addEventListener("mousedown", startDrag); 
+        document.addEventListener("mousemove", drag); 
+        document.addEventListener("mouseup", stopDrag);
+        robot.addEventListener("touchstart", startDrag, { passive: false });
+        document.addEventListener("touchmove", drag, { passive: false });
+        document.addEventListener("touchend", stopDrag);
+
+        document.getElementById('robotContainer').style.display = 'flex';
+
+        const API_ENDPOINT = "betvip.php"; 
+        
+        async function fetchData() {
+            try {
+                const response = await fetch(API_ENDPOINT + '?t=' + Date.now(), { headers: { 'Cache-Control': 'no-cache' } });
+                if (!response.ok) throw new Error(`Lỗi HTTP: ${response.status}`);
+                const data = await response.json();
+                if (!data || !data.list || data.list.length === 0) throw new Error("Dữ liệu API trống.");
+                
+                const historyResults = data.list
+                    .map(item => toVietnamese(item.resultTruyenThong))
+                    .filter(r => r === T || r === X);
+                
+                const latestResultItem = data.list[0];
+                const currentPhien = latestResultItem.id;
+                const nextPhienNum = parseInt(currentPhien) + 1;
+                const nextPhien = isNaN(nextPhienNum) ? "???" : nextPhienNum;
+
+                const duDoan = predictEnsemble(historyResults); 
+                const predictionClass = duDoan.predictionVN === T ? "tai" : duDoan.predictionVN === X ? "xiu" : "neutral";
+
+                // --- HIỂN THỊ TỐI GIẢN ---
+                // Dòng 1: Phiên dự đoán (Ví dụ: #28822)
+                phienInfo.innerHTML = `PHIÊN DỰ ĐOÁN: **#${nextPhien}**`;
+
+                // Dòng 2: Kết quả dự đoán (TÀI hoặc XỈU)
+                predictedResult.textContent = duDoan.predictionVN;
+                predictedResult.className = predictionClass;
+                
+            } catch (e) {
+                phienInfo.innerHTML = `<strong>LỖI KẾT NỐI API</strong>`;
+                predictedResult.textContent = 'LỖI';
+                predictedResult.className = 'neutral';
+            }
+        }
+        
+        // Gọi liên tục mỗi 2 giây
+        setInterval(fetchData, 2000);
+        fetchData();
+    }
+    
+    // Hàm xác thực key giữ nguyên
+    (() => {
+        const userJson = sessionStorage.getItem('currentUser');
+        let user = userJson ? JSON.parse(userJson) : null;
+
+        if (user && user.activeKey) {
+            initBot();
+        } else {
+            document.body.style.display = 'none';
+            Swal.fire({
+                background: '#0a0a0f', color: '#e6edf3',
+                title: 'Truy Cập Bị Từ Chối',
+                text: 'Bạn cần đăng nhập và kích hoạt key để sử dụng. Đang chuyển hướng...',
+                icon: 'error', timer: 2500, allowOutsideClick: false,
+                showConfirmButton: false, timerProgressBar: true,
+                customClass: { timerProgressBar: 'swal-progress-bar-hacker' }
+            }).then(() => { window.location.href = 'index.html'; });
+        }
+    })();
+</script>
+</body>
+</html>
